@@ -1,0 +1,123 @@
+
+
+services:
+  # Auth Service
+  auth_service:
+    build: ./auth_service
+    container_name: auth_service
+    ports:
+      - "8001:8000"
+    environment:
+      - DATABASE_URL=mysql+pymysql://user:password@auth_db/auth_db
+      - SECRET_KEY=${SECRET_KEY}
+      - ALGORITHM=${ALGORITHM}
+      - ACCESS_TOKEN_EXPIRE_MINUTES=${ACCESS_TOKEN_EXPIRE_MINUTES}
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - ENABLE_SWAGGER=${ENABLE_SWAGGER}
+    depends_on:
+      auth_db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks:
+      - app_network
+
+  auth_db:
+    image: mysql:8.0
+    container_name: auth_db
+    command: --default-authentication-plugin=mysql_native_password
+    environment:
+      - MYSQL_DATABASE=auth_db
+      - MYSQL_USER=user
+      - MYSQL_PASSWORD=password
+      - MYSQL_ROOT_PASSWORD=rootpassword
+    ports:
+      - "3307:3306"
+    volumes:
+      - auth_db_data:/var/lib/mysql
+      - ./auth_service/init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - app_network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      timeout: 20s
+      retries: 10
+
+  # Project Service
+  project_service:
+    build: ./project_service
+    container_name: project_service
+    ports:
+      - "8002:8000"
+    environment:
+      - DATABASE_URL=mysql+pymysql://user:password@project_db/project_db
+      - SECRET_KEY=${SECRET_KEY}
+      - ALGORITHM=${ALGORITHM}
+      - ENABLE_SWAGGER=${ENABLE_SWAGGER}
+    depends_on:
+      project_db:
+        condition: service_healthy
+    networks:
+      - app_network
+
+  project_db:
+    image: mysql:8.0
+    container_name: project_db
+    command: --default-authentication-plugin=mysql_native_password
+    environment:
+      - MYSQL_DATABASE=project_db
+      - MYSQL_USER=user
+      - MYSQL_PASSWORD=password
+      - MYSQL_ROOT_PASSWORD=rootpassword
+    ports:
+      - "3308:3306"
+    volumes:
+      - project_db_data:/var/lib/mysql
+      - ./project_service/init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - app_network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      timeout: 20s
+      retries: 10
+
+  # Gateway / Frontend Service (React)
+  gateway_service:
+    build: ./gateway_service
+    container_name: gateway_service
+    ports:
+      - "3000:80"
+    networks:
+      - app_network
+
+  # phpMyAdmin
+  phpmyadmin:
+    image: phpmyadmin/phpmyadmin
+    container_name: phpmyadmin
+    environment:
+      PMA_HOSTS: auth_db,project_db
+    ports:
+      - "8080:80"
+    networks:
+      - app_network
+    depends_on:
+      - auth_db
+      - project_db
+
+
+  redis:
+    image: redis:alpine
+    container_name: redis
+    ports:
+      - "6379:6379"
+    networks:
+      - app_network
+
+networks:
+  app_network:
+    driver: bridge
+
+volumes:
+  auth_db_data:
+  project_db_data:
